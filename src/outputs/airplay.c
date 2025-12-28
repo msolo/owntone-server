@@ -455,6 +455,9 @@ static struct airplay_session *airplay_sessions;
 /* Our own device ID */
 static uint64_t airplay_device_id;
 
+/* Start buffer size in milliseconds */
+static int start_buffer_ms;
+
 // Forwards
 static int
 airplay_device_start(struct output_device *rd, int callback_id);
@@ -462,6 +465,7 @@ static void
 sequence_start(enum airplay_seq_type seq_type, struct airplay_session *rs, void *arg, const char *log_caller);
 static void
 sequence_continue(struct airplay_seq_ctx *seq_ctx);
+
 
 
 /* ------------------------------- MISC HELPERS ----------------------------- */
@@ -1168,7 +1172,7 @@ master_session_make(struct media_quality *quality)
   rms->quality = *quality;
   rms->samples_per_packet = AIRPLAY_SAMPLES_PER_PACKET;
   rms->rawbuf_size = STOB(rms->samples_per_packet, quality->bits_per_sample, quality->channels);
-  rms->output_buffer_samples = OUTPUTS_BUFFER_DURATION * quality->sample_rate;
+  rms->output_buffer_samples = start_buffer_ms * quality->sample_rate / 1000;
 
   CHECK_NULL(L_AIRPLAY, rms->rawbuf = malloc(rms->rawbuf_size));
   CHECK_NULL(L_AIRPLAY, rms->input_buffer = evbuffer_new());
@@ -3844,14 +3848,14 @@ airplay_device_cb(const char *name, const char *type, const char *domain, const 
       case AF_INET:
 	rd->v4_address = strdup(address);
 	rd->v4_port = port;
-	DPRINTF(E_INFO, L_AIRPLAY, "Adding AirPlay device '%s': features %s, type %s, address %s:%d\n", 
+	DPRINTF(E_INFO, L_AIRPLAY, "Adding AirPlay device '%s': features %s, type %s, address %s:%d\n",
 	  name, features, airplay_devtype[re->devtype], address, port);
 	break;
 
       case AF_INET6:
 	rd->v6_address = strdup(address);
 	rd->v6_port = port;
-	DPRINTF(E_INFO, L_AIRPLAY, "Adding AirPlay device '%s': features %s, type %s, address [%s]:%d\n", 
+	DPRINTF(E_INFO, L_AIRPLAY, "Adding AirPlay device '%s': features %s, type %s, address [%s]:%d\n",
 	  name, features, airplay_devtype[re->devtype], address, port);
 	break;
 
@@ -4023,6 +4027,12 @@ airplay_init(void)
   int control_port;
 
   airplay_device_id = libhash;
+
+  start_buffer_ms = cfg_getint(cfg_getsec(cfg, "airplay_shared"), "start_buffer_ms");
+  if (start_buffer_ms < 10 || start_buffer_ms > OUTPUTS_BUFFER_DURATION) {
+      start_buffer_ms = OUTPUTS_BUFFER_DURATION;
+      DPRINTF(E_WARN, L_AIRPLAY, "out of range start_buffer_ms ignored\n");
+  }
 
   // Check alignment of enum seq_type with airplay_seq_definition and
   // airplay_seq_request
